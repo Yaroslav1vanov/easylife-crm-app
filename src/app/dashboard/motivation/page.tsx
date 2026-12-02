@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
 import { useRole, isOwner } from "@/components/RoleContext";
-import { Wallet, TrendingUp } from "lucide-react";
+import { Wallet, TrendingUp, Briefcase } from "lucide-react";
+import ProjectPay from "@/components/ProjectPay";
 
 /* Мотивация: как считается ЗП. Монтажёр видит только свою схему, тимлид — только свою. */
 
@@ -267,20 +268,20 @@ export default function MotivationPage() {
   const role = useRole();
   const owner = isOwner(role);
   // Владельцу показываем обе схемы — остальным только их собственную
-  const [tab, setTab] = useState<"teamlead" | "montager">("teamlead");
-  const view = owner ? tab : role === "montager" ? "montager" : "teamlead";
+  const [tab, setTab] = useState<"teamlead" | "montager" | "project">("teamlead");
+  const view = owner ? tab : role === "montager" ? "montager" : role === "project" ? "project" : "teamlead";
 
   return (
-    <div style={{ fontFamily: "'Manrope', sans-serif", maxWidth: 940 }}>
+    <div style={{ fontFamily: "'Manrope', sans-serif", maxWidth: view === "project" ? 1080 : 940 }}>
       <style dangerouslySetInnerHTML={{ __html: S }} />
       <div className="page-head">
         <div>
           <h1>Моя ЗП</h1>
-          <p>Система мотивации: из чего складывается доход и как его растить</p>
+          <p>{view === "project" ? "Фикс, проценты за продления и допродажи, бонус за удержание — на живых данных" : "Система мотивации: из чего складывается доход и как его растить"}</p>
         </div>
         {owner && (
           <div className="v2-seg">
-            {([["teamlead", "Тимлид", TrendingUp], ["montager", "Монтажёр", Wallet]] as const).map(([v, l, Ic]) => (
+            {([["teamlead", "Тимлид", TrendingUp], ["montager", "Монтажёр", Wallet], ["project", "Проджект", Briefcase]] as const).map(([v, l, Ic]) => (
               <button key={v} onClick={() => setTab(v)} className={tab === v ? "on" : ""} style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
                 <Ic size={13} /> {l}
               </button>
@@ -288,7 +289,7 @@ export default function MotivationPage() {
           </div>
         )}
       </div>
-      {view === "montager" ? <Montager /> : <Teamlead />}
+      {view === "project" ? <ProjectPay /> : view === "montager" ? <Montager /> : <Teamlead />}
     </div>
   );
 }

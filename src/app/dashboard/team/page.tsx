@@ -119,6 +119,7 @@ export default function TeamPage() {
   const clientsOf = (m: TeamMember) => activeClients.filter(c =>
     m.member_type === "montager" ? c.montager_id === m.id :
     m.member_type === "teamlead" ? c.teamlead_id === m.id :
+    m.member_type === "project" ? c.project_id === m.id :
     (c.teamlead_id === m.id || c.montager_id === m.id));
   // Сколько роликов в месяц на сотруднике = сумма пакетов ТЕКУЩИХ контрактных месяцев его клиентов.
   // Берём активный месяц клиента (или онбординг), иначе — последний открытый; фолбэк на c.package.

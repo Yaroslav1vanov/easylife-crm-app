@@ -194,8 +194,9 @@ export default function ClientDetailPage() {
     await load();
   }
 
-  async function updateTeam(patch: { teamlead_id?: number | null; montager_id?: number | null; extra_montager_ids?: number[] }) {
-    await db.updateClient(supabase, clientId, patch as any);
+  async function updateTeam(patch: { teamlead_id?: number | null; montager_id?: number | null; extra_montager_ids?: number[]; project_id?: number | null }) {
+    const { error } = await db.updateClient(supabase, clientId, patch as any) as any;
+    if (error) notify(`Не сохранилось: ${error.message}`);
     await load();
   }
 
@@ -468,6 +469,13 @@ export default function ClientDetailPage() {
                 <option value="">— не назначен —</option>
                 {team.filter(t => t.member_type === "teamlead" || t.member_type === "admin").map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
               </select></div>
+            {(userRole === "owner" || userRole === "admin") && (
+            <div className="v2-fr"><span>Проджект</span>
+              <select style={selStyle} value={c.project_id ?? ""} onChange={(e) => updateTeam({ project_id: e.target.value ? Number(e.target.value) : null })}>
+                <option value="">— не назначен —</option>
+                {team.filter(t => t.member_type === "project").map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select></div>
+            )}
             <div className="v2-fr"><span>Монтажёр</span>
               <select style={selStyle} value={c.montager_id ?? ""} onChange={(e) => updateTeam({ montager_id: e.target.value ? Number(e.target.value) : null })}>
                 <option value="">— не назначен —</option>
