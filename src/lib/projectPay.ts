@@ -127,7 +127,10 @@ export function computeProjectPay(args: {
   const all: Row[] = [];
   for (const c of clients) {
     const ms = months.filter(m => m.client_id === c.id && m.end_date).sort((a, b) => a.month_number - b.month_number);
-    if (!ms.length) continue;
+    if (!ms.length) {
+      if (c.stage !== "churned") issues.push({ client: nameOf(c), text: "нет клиентских месяцев в CRM — без них продление не посчитать (для теста заведи M1 с датами теста)" });
+      continue;
+    }
     const pays = payments.filter(p => p.client_id === c.id && (p.type ?? "Приход") === "Приход" && (p.cat ?? "Клиент") === "Клиент"
       && (CONFIRMED.has(p.status) || POTENTIAL.has(p.status)) && !UPSELL_RE.test(p.descr || ""));
 
@@ -156,6 +159,11 @@ export function computeProjectPay(args: {
       return sum(p => CONFIRMED.has(p.status)) || sum(p => POTENTIAL.has(p.status));
     };
 
+    for (const p of pays) {
+      const d = isoDate(p.date);
+      if (POTENTIAL.has(p.status) && d && d < today && d >= addDays(today, -60))
+        issues.push({ client: nameOf(c), text: `оплата $${fmtN(Number(p.amount) || 0)} от ${dmy(d)} («${(p.descr || "").trim() || "без подписи"}») всё ещё «${p.status}» — пришла или нет?` });
+    }
     let paidIdx = 0;   // номер оплаченного (не тестового) месяца
     for (const m of ms) {
       const mk = markOf.get(`${c.id}_${m.month_number}`);
@@ -202,14 +210,13 @@ export function computeProjectPay(args: {
       };
       all.push(row);
 
-      // Сигналы владельцу
-      if (row.endYm === ym || row.endYm === addYm(ym, 1)) {
-        const overdue = parts.filter(p => !p.confirmed && p.date && p.date < today);
-        if (overdue.length) issues.push({ client: row.client, text: `M${to}: оплата $${fmtN(overdue.reduce((s, p) => s + p.amount, 0))} от ${overdue.map(p => dmy(p.date!)).join(", ")} всё ещё «${overdue[0].status}» — пришла или нет?` });
+      // Сигналы владельцу: по текущему положению дел, не зависят от выбранного месяца
+      const fresh = end >= addDays(today, -45) && end <= addDays(today, 45);
+      if (fresh) {
         const splitTagged = nextPays.some(p => /\d\s*\/\s*\d/.test(p.descr || ""));
         if (nextPays.length > 1 && !splitTagged) issues.push({ client: row.client, text: `M${to}: ${nextPays.length} платежа (${nextPays.map(p => "$" + fmtN(Number(p.amount) || 0)).join(" + ")}) без пометки частей — возможно задвоение` });
         if (m === last && today > end && !excluded && c.stage !== "churned") issues.push({ client: row.client, text: `M${m.month_number} закончился ${dmy(end)}, M${to} в CRM не открыт` });
-        if (!expected && status !== "excluded") issues.push({ client: row.client, text: `нет суммы для M${to}: в финмониторе нет оплат за M${m.month_number} и M${to}` });
+        if (!expected && status !== "excluded" && status !== "lost") issues.push({ client: row.client, text: `нет суммы для M${to}: в финмониторе нет оплат за M${m.month_number} и M${to}` });
       }
     }
   }
