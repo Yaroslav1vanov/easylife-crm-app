@@ -94,7 +94,15 @@ export async function GET(req: Request) {
   }
 
   const owner = isOwnerRole(who.role);
+  // Владельцу — все клиенты в работе, чтобы отмечать, кто идёт к проджекту
+  let allClients: any[] = [];
+  if (owner) {
+    const { data: ac } = await db.from("clients").select("id,name,surname,stage,project_id,is_internal").order("name");
+    allClients = (ac || []).filter((c: any) => !c.is_internal && c.stage !== "churned")
+      .map((c: any) => ({ id: c.id, name: `${c.name || ""} ${c.surname || ""}`.trim(), stage: c.stage, project_id: c.project_id ?? null }));
+  }
   return NextResponse.json({
+    allClients,
     owner, projectId, setupNeeded,
     projects: owner ? (projects || []).map((p: any) => ({ id: p.id, name: p.name, hasAccess: !!p.profile_id })) : [],
     clients: cl.map((c: any) => ({ id: c.id, name: `${c.name || ""} ${c.surname || ""}`.trim() })),
@@ -164,6 +172,14 @@ export async function POST(req: Request) {
         const { error } = await db.from("project_pay_marks").upsert({ client_id, month_number, kind: b.kind, note: b.note || null }, { onConflict: "client_id,month_number" });
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
       }
+      return NextResponse.json({ ok: true });
+    }
+    case "assign": {
+      if (!owner) return NextResponse.json({ error: "Клиентов закрепляет только Ярослав" }, { status: 403 });
+      const client_id = Number(b.client_id);
+      if (!client_id || !projectId) return NextResponse.json({ error: "bad assign" }, { status: 400 });
+      const { error } = await db.from("clients").update({ project_id: b.on ? projectId : null }).eq("id", client_id);
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
       return NextResponse.json({ ok: true });
     }
     case "rates": {

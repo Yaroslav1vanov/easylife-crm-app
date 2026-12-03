@@ -20,6 +20,7 @@ type Data = {
   projects: { id: number; name: string; hasAccess: boolean }[];
   clients: { id: number; name: string }[];
   marks: { client_id: number; month_number: number; kind: string; note?: string }[];
+  allClients?: { id: number; name: string; stage: string; project_id: number | null }[];
   ym: string; today: string; rates: Rates; final: boolean;
   rows: Row[]; lateRows: Row[]; nextRows: Row[];
   others: { client: string; teamlead: string; m: number | null; end: string | null }[];
@@ -417,8 +418,29 @@ function OwnerTools({ d, post }: { d: Data; post: (b: any) => Promise<boolean> }
   const [m, setM] = useState({ client_id: "", month_number: "", kind: "pause", note: "" });
   const nameOf = (id: number) => d.clients.find(c => c.id === id)?.name || `#${id}`;
   const KIND: Record<string, string> = { trial: "тест", pause: "пауза", closed: "закрыл бизнес" };
+  const projName = d.projects.find(p => p.id === d.projectId)?.name || "проджекта";
+  const all = d.allClients || [];
+  const otherProj = (id: number | null) => id && id !== d.projectId ? d.projects.find(p => p.id === id)?.name || "другой проджект" : null;
   return <>
     <div className="sec">Только тебе видно</div>
+    <div className="card" style={{ marginBottom: 12 }}>
+      <div style={{ fontSize: 12, fontWeight: 800, color: "var(--t1)", marginBottom: 4 }}>Клиенты, с которыми работает {projName} · {all.filter(c => c.project_id === d.projectId).length}</div>
+      <div style={{ fontSize: 12, color: "var(--t3)", marginBottom: 10 }}>Нажми на клиента, чтобы закрепить или снять. От этого списка считается её ЗП. То же поле есть в карточке клиента: «Настройки» → «Команда» → «Проджект».</div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+        {all.map(c => {
+          const on = c.project_id === d.projectId;
+          const other = otherProj(c.project_id);
+          return (
+            <button key={c.id} onClick={() => post({ action: "assign", client_id: c.id, on: !on })}
+              title={other ? `сейчас у: ${other}` : on ? "снять" : "закрепить"}
+              style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "6px 10px", borderRadius: 9, fontSize: 12, fontWeight: 700, cursor: "pointer",
+                border: `1px solid ${on ? "var(--gr)" : "var(--brd)"}`, background: on ? "rgba(var(--gr-rgb),.14)" : "rgba(var(--vi-rgb),.06)", color: on ? "var(--gr)" : "var(--t2)" }}>
+              {on && <Check size={12} />}{c.name}{c.stage === "paused" ? " · пауза" : ""}{other ? ` · ${other}` : ""}
+            </button>
+          );
+        })}
+      </div>
+    </div>
     {d.issues.length > 0 && (
       <div className="card" style={{ marginBottom: 12 }}>
         <div style={{ fontSize: 12, fontWeight: 800, color: "var(--or)", marginBottom: 6 }}>Проверить в финмониторе и CRM</div>
