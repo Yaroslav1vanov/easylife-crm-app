@@ -15,6 +15,9 @@ export type Rates = {
   retention: { min: number; bonus: number }[]; retLow: number;
   windowDays: number; startYm: string;
   services: { id: string; name: string; price: number; firstPrice?: number; recurring: boolean }[];
+  /** Несколько карточек CRM = один клиент (LACCURA Medical + MedSpa). Первая карточка — главная:
+   *  её клиентские месяцы, оплаты всех карточек складываются. price — цена месяца, пока оплата не подтверждена. */
+  groups: { ids: number[]; name: string; price?: number }[];
 };
 export const DEFAULT_RATES: Rates = {
   fix: 400, ren1: 0.05, ren2: 0.03, upNew: 0.10, upRec: 0.05,
@@ -27,11 +30,13 @@ export const DEFAULT_RATES: Rates = {
     { id: "cre", name: "Видеокреатив", price: 50, recurring: false },
     { id: "site", name: "Сайт или лендинг", price: 500, recurring: false },
   ],
+  groups: [{ ids: [40, 41], name: "LACCURA", price: 2000 }],
 };
 export function normRates(r: any): Rates {
   const o = { ...DEFAULT_RATES, ...(r || {}) };
   if (!Array.isArray(o.retention) || !o.retention.length) o.retention = DEFAULT_RATES.retention;
   if (!Array.isArray(o.services)) o.services = DEFAULT_RATES.services;
+  if (!Array.isArray(o.groups)) o.groups = DEFAULT_RATES.groups;
   o.retention = [...o.retention].sort((a, b) => b.min - a.min);
   return o;
 }
@@ -81,6 +86,7 @@ export type Row = {
   bonusInYm: number;         // бонус, который ложится в выбранный месяц
   potentialBonus: number;    // ещё может лечь (неподтверждённое/не оплачено)
   inRetention: boolean; renewedForRetention: boolean;
+  fixedPrice?: number | null;   // цена месяца для склеенных карточек, пока оплата не подтверждена
   note?: string;
 };
 export type UpsellRow = PUpsell & { client: string; bonus: number; rate: number };
@@ -116,7 +122,29 @@ export function computeProjectPay(args: {
   clients: PClient[]; months: PMonth[]; payments: PPayment[]; upsells: PUpsell[]; marks: PMark[];
   teamNames: Record<number, string>;
 }): Result {
-  const { ym, today, rates: R, clients, months, payments, upsells, marks, teamNames } = args;
+  const { ym, today, rates: R, teamNames } = args;
+  let { clients, months, payments, upsells, marks } = args;
+  // Карточки одного клиента склеиваем в главную
+  const toMain = new Map<number, number>();
+  const priceOf = new Map<number, number>();
+  const groupName = new Map<number, string>();
+  for (const g of R.groups || []) {
+    const present = (g.ids || []).filter(id => clients.some(c => c.id === id));
+    if (!present.length) continue;
+    const main = present[0];
+    present.forEach(id => toMain.set(id, main));
+    if (g.price) priceOf.set(main, g.price);
+    if (g.name) groupName.set(main, g.name);
+  }
+  if (toMain.size) {
+    const m = (id: number | null) => (id != null && toMain.has(id) ? toMain.get(id)! : id);
+    clients = clients.filter(c => !toMain.has(c.id) || toMain.get(c.id) === c.id)
+      .map(c => groupName.has(c.id) ? { ...c, name: groupName.get(c.id)!, surname: "" } : c);
+    months = months.filter(x => !toMain.has(x.client_id) || toMain.get(x.client_id) === x.client_id);
+    payments = payments.map(p => ({ ...p, client_id: m(p.client_id) }));
+    upsells = upsells.map(u => ({ ...u, client_id: m(u.client_id)! }));
+    marks = marks.filter(x => !toMain.has(x.client_id) || toMain.get(x.client_id) === x.client_id);
+  }
   const W = R.windowDays ?? 7;
   const nameOf = (c: PClient) => `${c.name || ""} ${c.surname || ""}`.trim();
   const clientById = new Map(clients.map(c => [c.id, c]));
@@ -189,7 +217,8 @@ export function computeProjectPay(args: {
       const confirmed = parts.filter(p => p.confirmed).reduce((s, p) => s + p.amount, 0);
       const pending = parts.filter(p => !p.confirmed).reduce((s, p) => s + p.amount, 0);
       const cur = monthPrice(m.month_number);
-      const expected = confirmed + pending > 0 ? confirmed + pending : cur;
+      const fixedPrice = priceOf.get(c.id);
+      const expected = fixedPrice && confirmed === 0 ? fixedPrice : confirmed + pending > 0 ? confirmed + pending : cur;
 
       let status: RowStatus;
       if (excluded) status = "excluded";
@@ -204,7 +233,7 @@ export function computeProjectPay(args: {
       const row: Row = {
         client_id: c.id, client: nameOf(c), teamlead: c.teamlead_id ? teamNames[c.teamlead_id] || "" : "",
         from: m.month_number, to, kind, start: m.start_date, end, endYm: ymOf(end), status,
-        mark: mk ? mk.kind : null, parts, expected, confirmed, rate,
+        mark: mk ? mk.kind : null, parts, expected, confirmed, rate, fixedPrice: fixedPrice || null,
         bonusInYm: 0, potentialBonus: 0,
         inRetention: kind !== "trial" && !excluded, renewedForRetention,
       };
@@ -214,7 +243,7 @@ export function computeProjectPay(args: {
       const fresh = end >= addDays(today, -45) && end <= addDays(today, 45);
       if (fresh) {
         const splitTagged = nextPays.some(p => /\d\s*\/\s*\d/.test(p.descr || ""));
-        if (nextPays.length > 1 && !splitTagged) issues.push({ client: row.client, text: `M${to}: ${nextPays.length} платежа (${nextPays.map(p => "$" + fmtN(Number(p.amount) || 0)).join(" + ")}) без пометки частей — возможно задвоение` });
+        if (nextPays.length > 1 && !splitTagged && !fixedPrice) issues.push({ client: row.client, text: `M${to}: ${nextPays.length} платежа (${nextPays.map(p => "$" + fmtN(Number(p.amount) || 0)).join(" + ")}) без пометки частей — возможно задвоение` });
         if (m === last && today > end && !excluded && c.stage !== "churned") issues.push({ client: row.client, text: `M${m.month_number} закончился ${dmy(end)}, M${to} в CRM не открыт` });
         if (!expected && status !== "excluded" && status !== "lost") issues.push({ client: row.client, text: `нет суммы для M${to}: в финмониторе нет оплат за M${m.month_number} и M${to}` });
       }
@@ -226,7 +255,7 @@ export function computeProjectPay(args: {
     r.bonusInYm = r.parts.filter(p => p.confirmed && p.bonusYm === ym).reduce((s, p) => s + p.bonus, 0);
     if (r.endYm === ym && r.status !== "excluded" && r.status !== "lost") {
       const pend = r.parts.filter(p => !p.confirmed).reduce((s, p) => s + p.amount, 0);
-      const base = r.confirmed > 0 ? pend : (pend > 0 ? pend : r.expected);
+      const base = r.confirmed > 0 ? pend : r.fixedPrice ? r.fixedPrice : (pend > 0 ? pend : r.expected);
       r.potentialBonus = base * r.rate;
     }
     const lateConf = r.parts.filter(p => p.confirmed && p.late && p.bonusYm === ym);
