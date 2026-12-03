@@ -180,11 +180,12 @@ export function computeProjectPay(args: {
       if (!byMonth.has(n)) byMonth.set(n, []);
       byMonth.get(n)!.push(p);
     }
-    // Сколько стоит месяц n: подтверждённые оплаты, а если их нет — ожидаемые
+    // Сколько стоит месяц n
     const monthPrice = (n: number) => {
       const ps = byMonth.get(n) || [];
       const sum = (f: (p: PPayment) => boolean) => ps.filter(f).reduce((s, p) => s + (Number(p.amount) || 0), 0);
-      return sum(p => CONFIRMED.has(p.status)) || sum(p => POTENTIAL.has(p.status));
+      // все части месяца: подтверждённые + ещё ожидаемые (оплата частями 1/2 + 2/2)
+      return sum(p => CONFIRMED.has(p.status) || POTENTIAL.has(p.status));
     };
 
     for (const p of pays) {
