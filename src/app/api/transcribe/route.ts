@@ -34,13 +34,16 @@ export async function POST(req: Request) {
       // Готовой расшифровки нет — пробуем сам ролик: прямая ссылка на видео → распознавание речи (AssemblyAI).
       // Так проходят открытые ролики, на которых провайдер отвечал «нет видео» (20.10.2026).
       // 1) ScrapeCreators (без входа) → 2) HikerAPI (через вошедшие аккаунты: 18+, пластика, медицина)
-      const ig = detectPlatform(url) === "instagram";
+      const platform = detectPlatform(url);
+      const ig = platform === "instagram";
       const video = ig ? (await instagramVideoUrl(url)) || (await instagramVideoUrlHiker(url)) : null;
       const f = video ? await submitFile(video, language) : null;
       Object.assign(row, f?.ok
         ? { platform: "instagram", provider: "assemblyai", provider_job_id: f.jobId }
-        // 3) Instagram без входа не отдал (18+, пластика, медицина) — скачает наш сервер через вход в наш Instagram
-        : ig ? { platform: "instagram", provider: "ig_session", status: "processing", error: null }
+        // 3) Instagram без входа не отдал (18+, пластика, медицина) — скачает наш сервер через вход в наш Instagram.
+        //    TikTok без готовых субтитров (их нет у большинства русских/украинских роликов) — сервер скачает
+        //    ролик через yt-dlp (06.12.2026). Очередь общая: provider "ig_session".
+        : ig || platform === "tiktok" ? { platform, provider: "ig_session", status: "processing", error: null }
         : { status: "error", error: r.error, provider: "scrapecreators" });
     }
   } else {

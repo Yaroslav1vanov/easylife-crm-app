@@ -121,6 +121,17 @@ export function toText(v: any): string | null {
   return String(v);
 }
 
+/** Субтитры TikTok приходят в формате WEBVTT (с таймкодами) — оставляем только слова. */
+export function vttToText(v: string): string | null {
+  if (!/WEBVTT|-->/.test(v)) return v.trim() || null;
+  const lines = v.split(/\r?\n/).map(l => l.trim())
+    .filter(l => l && l !== "WEBVTT" && !/-->/.test(l) && !/^\d+$/.test(l) && !/^(NOTE|STYLE|Kind:|Language:)/.test(l))
+    .map(l => l.replace(/<[^>]+>/g, "").trim()).filter(Boolean);
+  const out: string[] = [];
+  for (const l of lines) if (out[out.length - 1] !== l) out.push(l);
+  return out.join(" ").replace(/\s+/g, " ").trim() || null;
+}
+
 /** Транскрибация чужого ролика по ссылке — тем же ScrapeCreators, что и «Референсы». */
 export async function transcribeLink(rawUrl: string) {
   const key = process.env.SCRAPECREATORS_API_KEY;
@@ -154,7 +165,8 @@ export async function transcribeLink(rawUrl: string) {
     const j = await r.json().catch(() => null);
     if (!r.ok) return { ok: false as const, error: humanLinkError(j?.message || `ScrapeCreators ${r.status}`) };
     const d = j?.data || j?.video || j || {};
-    const t = toText(d.transcript ?? d.transcription ?? d.subtitles ?? d.text);
+    const raw = toText(j?.transcript ?? d.transcript ?? d.transcription ?? d.subtitles);
+    const t = raw ? vttToText(raw) : null;
     return t ? { ok: true as const, text: t, platform } : { ok: false as const, error: "В ролике не нашлось речи — возможно, там только музыка. Если речь есть, загрузи файл через «Свой файл»." };
   } catch (e: any) { return { ok: false as const, error: String(e) }; }
 }
